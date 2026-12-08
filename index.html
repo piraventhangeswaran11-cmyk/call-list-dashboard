@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Call List Dashboard – Q3 2026</title>
+<style>
+  :root{--ink:#111827;--muted:#6b7280;--line:#e5e7eb;--bg:#f9fafb}
+  *{box-sizing:border-box}
+  body{margin:0;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+  header{background:#111827;color:#fff;padding:18px 28px}
+  header h1{margin:0;font-size:20px}
+  header p{margin:2px 0 0;color:#9ca3af;font-size:13px}
+  main{max-width:980px;margin:0 auto;padding:24px 20px 60px}
+  .panel{background:#fff;border:1px solid var(--line);border-radius:10px;padding:18px 20px;margin-bottom:18px}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  label{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;display:block;margin-bottom:6px}
+  input{font:inherit;padding:9px 12px;border:1px solid #d1d5db;border-radius:8px;min-width:0}
+  #idBox{width:220px}
+  #nameBox{width:100%}
+  button{font:inherit;padding:9px 14px;border:1px solid #d1d5db;border-radius:8px;background:#fff;cursor:pointer}
+  button.primary{background:#111827;color:#fff;border-color:#111827}
+  button:hover{filter:brightness(.95)}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  @media(max-width:720px){.grid{grid-template-columns:1fr}}
+  #status{font-size:13px;color:var(--muted);margin-top:8px}
+  #status.err{color:#b91c1c;font-weight:600}
+  .card{border:1px solid var(--line);border-radius:10px;padding:18px 20px;background:#fff}
+  .card h2{margin:0;font-size:18px}
+  .sub{color:var(--muted);font-size:13px}
+  .stats{display:flex;gap:28px;margin:14px 0}
+  .stat b{display:block;font-size:26px;line-height:1.1}
+  .stat span{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+  .band{display:inline-block;padding:3px 10px;border-radius:999px;font-size:13px;font-weight:600}
+  .reason{background:var(--bg);border-left:4px solid #9ca3af;padding:10px 14px;border-radius:6px;margin-top:6px}
+  .banner{padding:10px 14px;border-radius:8px;font-weight:600;margin-bottom:12px}
+  .notfound{border:1px dashed #9ca3af;border-radius:10px;padding:16px 20px;background:#fff}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+  tr.click{cursor:pointer} tr.click:hover{background:var(--bg)}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>Call List Dashboard – Q3 2026 flagged workspaces</h1>
+  <p>Every value below is read live from the ranked call list Google Sheet. Nothing is typed in by hand.</p>
+</header>
+<main>
+  <div class="panel">
+    <div class="grid">
+      <div>
+        <label for="idBox">Look up by account ID</label>
+        <div class="row">
+          <input id="idBox" placeholder="e.g. ACC-10001" autocomplete="off">
+          <button class="primary" id="goBtn">Look up</button>
+        </div>
+      </div>
+      <div>
+        <label for="nameBox">Or pick by workspace name</label>
+        <input id="nameBox" list="accounts" placeholder="Start typing a workspace name or ID…" autocomplete="off">
+        <datalist id="accounts"></datalist>
+      </div>
+    </div>
+    <div class="row" style="margin-top:14px">
+      <button id="callNowBtn">Show Call now accounts</button>
+      <button id="schoolBtn">Top school account</button>
+    </div>
+    <div id="status">Loading the call list…</div>
+  </div>
+
+  <div id="result"></div>
+  <div id="list" class="hidden panel"></div>
+</main>
+
+<script>
+const SHEET_ID = "1H9vqLVXUaT2BrqNIBWfYseCRvuvPppzaH6l1Hznn7p8";
+const SHEET_TAB = "Call list";
+const CSV_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&headers=1&sheet=${encodeURIComponent(SHEET_TAB)}`;
+
+const BANDS = {
+  "Call now":       {bg:"#C6F6D5", fg:"#14532d"},
+  "Call this week": {bg:"#FEF3C7", fg:"#78350f"},
+  "Nurture":        {bg:"#DBEAFE", fg:"#1e3a8a"},
+  "Not ready":      {bg:"#F3F4F6", fg:"#374151"},
+  "Do not contact": {bg:"#FECACA", fg:"#7f1d1d"},
+  "Already paying": {bg:"#E9D5FF", fg:"#581c87"}
+};
+
+let rows = [], byId = new Map(), total = 0;
+
+function parseCSV(text){
+  const out=[]; let row=[], f="", q=false;
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(q){ if(c=='"'){ if(text[i+1]=='"'){f+='"';i++;} else q=false; } else f+=c; }
+    else if(c=='"') q=true;
+    else if(c==','){ row.push(f); f=""; }
+    else if(c=='\n'){ row.push(f); out.push(row); row=[]; f=""; }
+    else if(c!='\r') f+=c;
+  }
+  if(f!==""||row.length){ row.push(f); out.push(row); }
+  return out;
+}
+
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const normId = s => String(s || "").trim().toUpperCase().replace(/\s+/g, "");
+
+function bandPill(b){
+  const c = BANDS[b] || {bg:"#eee", fg:"#111"};
+  return `<span class="band" style="background:${c.bg};color:${c.fg}">${esc(b)}</span>`;
+}
+
+function card(r){
+  let banner = "";
+  if(r.call_band === "Already paying")
+    banner = `<div class="banner" style="background:#E9D5FF;color:#581c87">Already a customer: hand to account management, don't sell.</div>`;
+  else if(r.call_band === "Do not contact")
+    banner = `<div class="banner" style="background:#FECACA;color:#7f1d1d">Do not contact. This account asked us to stop emailing.</div>`;
+  const border = (BANDS[r.call_band]||{}).fg || "#9ca3af";
+  return `<div class="card">
+    ${banner}
+    <h2>${esc(r.workspace_name)} <span class="sub">· ${esc(r.account_id)} · ${esc(r.company_domain)}</span></h2>
+    <div class="sub">Rep owner: ${esc(r.rep_owner)} · Domain type: ${esc(r.domain_type)}</div>
+    <div class="stats">
+      <div class="stat"><b>#${esc(r.priority_rank)}</b><span>Rank of ${total.toLocaleString()}</span></div>
+      <div class="stat"><b>${esc(r.score)}</b><span>Score of 100</span></div>
+      <div class="stat"><b style="font-size:16px;margin-top:6px">${bandPill(r.call_band)}</b><span>Call band</span></div>
+    </div>
+    <label>Reason to say on the call</label>
+    <div class="reason" style="border-left-color:${border}">${esc(r.reason)}</div>
+  </div>`;
+}
+
+function show(r){
+  document.getElementById("list").classList.add("hidden");
+  document.getElementById("result").innerHTML = card(r);
+}
+
+function lookup(raw){
+  const id = normId(raw);
+  if(!id) return;
+  const r = byId.get(id);
+  if(r) return show(r);
+  document.getElementById("list").classList.add("hidden");
+  document.getElementById("result").innerHTML =
+    `<div class="notfound"><b>${esc(id)}</b> isn't in the Q3 call list, so it has no score. Don't guess one: check with your manager before calling.</div>`;
+}
+
+function showCallNow(){
+  const list = rows.filter(r => r.call_band === "Call now").sort((a,b) => a.priority_rank - b.priority_rank);
+  const el = document.getElementById("list");
+  el.innerHTML = `<h2 style="margin:0 0 10px;font-size:18px">Call now: ${list.length} accounts, by rank</h2>
+    <table><thead><tr><th>Rank</th><th>Account</th><th>Score</th><th>Reason</th></tr></thead><tbody>
+    ${list.map(r => `<tr class="click" data-id="${esc(r.account_id)}"><td>#${r.priority_rank}</td>
+      <td><b>${esc(r.workspace_name)}</b><br><span class="sub">${esc(r.account_id)} · ${esc(r.rep_owner)}</span></td>
+      <td>${esc(r.score)}</td><td>${esc(r.reason)}</td></tr>`).join("")}
+    </tbody></table>`;
+  el.classList.remove("hidden");
+  document.getElementById("result").innerHTML = "";
+  el.querySelectorAll("tr.click").forEach(tr => tr.onclick = () => { lookup(tr.dataset.id); window.scrollTo(0,0); });
+}
+
+function showTopSchool(){
+  const s = rows.filter(r => r.domain_type === "university" || r.domain_type === "k12_school")
+                .sort((a,b) => a.priority_rank - b.priority_rank)[0];
+  if(s) show(s);
+}
+
+async function load(){
+  const status = document.getElementById("status");
+  try{
+    const res = await fetch(CSV_URL, {cache:"no-store"});
+    if(!res.ok) throw new Error("HTTP " + res.status);
+    const data = parseCSV(await res.text()).filter(r => r.some(v => v !== ""));
+    const head = data.shift().map(h => h.trim());
+    for(const req of ["priority_rank","account_id","workspace_name","call_band","score","reason"])
+      if(!head.includes(req)) throw new Error(`column "${req}" missing from the sheet`);
+    rows = data.map(v => Object.fromEntries(head.map((h,i) => [h, (v[i] ?? "").trim()])));
+    rows.forEach(r => { r.priority_rank = Number(r.priority_rank); byId.set(normId(r.account_id), r); });
+    total = rows.length;
+    const blanks = rows.filter(r => r.score === "" || r.reason === "").length;
+    document.getElementById("accounts").innerHTML = rows
+      .slice().sort((a,b) => a.workspace_name.localeCompare(b.workspace_name) || a.account_id.localeCompare(b.account_id))
+      .map(r => `<option value="${esc(r.workspace_name)} — ${esc(r.account_id)}"></option>`).join("");
+    status.className = blanks ? "err" : "";
+    status.textContent = `${total.toLocaleString()} accounts loaded from the call list sheet` +
+      (blanks ? ` — warning: ${blanks} rows have a blank score or reason.` : ".");
+    const q = new URLSearchParams(location.search).get("id");
+    if(q){ document.getElementById("idBox").value = q; lookup(q); }
+  }catch(e){
+    status.className = "err";
+    status.textContent = "Couldn't load the call list sheet (" + e.message + "). Check the sheet is shared as 'Anyone with the link can view', then reload.";
+  }
+}
+
+document.getElementById("goBtn").onclick = () => lookup(document.getElementById("idBox").value);
+document.getElementById("idBox").addEventListener("keydown", e => { if(e.key === "Enter") lookup(e.target.value); });
+document.getElementById("nameBox").addEventListener("change", e => {
+  const m = e.target.value.match(/ACC-\d{5}/i);
+  if(m) lookup(m[0]);
+});
+document.getElementById("callNowBtn").onclick = showCallNow;
+document.getElementById("schoolBtn").onclick = showTopSchool;
+load();
+</script>
+</body>
+</html>
