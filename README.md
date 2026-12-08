@@ -8,7 +8,9 @@ A one-page dashboard where a Sales Development rep types an account ID (or picks
 Every value is read live, when the page opens, from the **Call list** tab of the ranked call list Google Sheet (shared as "anyone with the link can view"). Nothing is hard-coded, so the page updates whenever the sheet does.
 
 ## What it handles
-- IDs with stray spaces or in lower case (` ACC-10342`, `acc-10918`)
+- IDs with stray spaces, in lower case, or as the number only (` ACC-10342`, `acc-10918`, `10722`)
+- **My queue:** pick a band and a rep to see that rep's accounts in rank order, so each rep can work their Monday queue
+- Clicking any row in a list opens that account's card
 - IDs not in the list (for example `ACC-11347`) show a plain "not in the Q3 call list" message
 - All 1,200 accounts, including the last ID, `ACC-11200`
 - Pick by workspace name from a searchable list

@@ -17,6 +17,7 @@
   label{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;display:block;margin-bottom:6px}
   input{font:inherit;padding:9px 12px;border:1px solid #d1d5db;border-radius:8px;min-width:0}
   #idBox{width:220px}
+  select{font:inherit;padding:8px 10px;border:1px solid #d1d5db;border-radius:8px;background:#fff}
   #nameBox{width:100%}
   button{font:inherit;padding:9px 14px;border:1px solid #d1d5db;border-radius:8px;background:#fff;cursor:pointer}
   button.primary{background:#111827;color:#fff;border-color:#111827}
@@ -53,7 +54,7 @@
       <div>
         <label for="idBox">Look up by account ID</label>
         <div class="row">
-          <input id="idBox" placeholder="e.g. ACC-10001" autocomplete="off">
+          <input id="idBox" placeholder="e.g. ACC-10001 or 10001" autocomplete="off">
           <button class="primary" id="goBtn">Look up</button>
         </div>
       </div>
@@ -66,6 +67,12 @@
     <div class="row" style="margin-top:14px">
       <button id="callNowBtn">Show Call now accounts</button>
       <button id="schoolBtn">Top school account</button>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <label for="bandSel" style="margin:0">My queue:</label>
+      <select id="bandSel"></select>
+      <select id="repSel"><option value="">All reps</option></select>
+      <button id="queueBtn">Show queue</button>
     </div>
     <div id="status">Loading the call list…</div>
   </div>
@@ -105,7 +112,11 @@ function parseCSV(text){
 }
 
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const normId = s => String(s || "").trim().toUpperCase().replace(/\s+/g, "");
+function normId(s){
+  const t = String(s || "").toUpperCase().replace(/\s+/g, "");
+  const m = t.match(/^(?:ACC-?)?(\d{5})$/);
+  return m ? "ACC-" + m[1] : t;
+}
 
 function bandPill(b){
   const c = BANDS[b] || {bg:"#eee", fg:"#111"};
@@ -128,7 +139,7 @@ function card(r){
       <div class="stat"><b>${esc(r.score)}</b><span>Score of 100</span></div>
       <div class="stat"><b style="font-size:16px;margin-top:6px">${bandPill(r.call_band)}</b><span>Call band</span></div>
     </div>
-    <label>Reason to say on the call</label>
+    <label>${r.call_band === "Already paying" || r.call_band === "Do not contact" ? "Note for the rep (not a call script)" : "Reason to say on the call"}</label>
     <div class="reason" style="border-left-color:${border}">${esc(r.reason)}</div>
   </div>`;
 }
@@ -149,9 +160,17 @@ function lookup(raw){
 }
 
 function showCallNow(){
-  const list = rows.filter(r => r.call_band === "Call now").sort((a,b) => a.priority_rank - b.priority_rank);
+  document.getElementById("bandSel").value = "Call now";
+  document.getElementById("repSel").value = "";
+  showQueue();
+}
+
+function showQueue(){
+  const band = document.getElementById("bandSel").value, rep = document.getElementById("repSel").value;
+  const list = rows.filter(r => r.call_band === band && (!rep || r.rep_owner === rep)).sort((a,b) => a.priority_rank - b.priority_rank);
   const el = document.getElementById("list");
-  el.innerHTML = `<h2 style="margin:0 0 10px;font-size:18px">Call now: ${list.length} accounts, by rank</h2>
+  el.innerHTML = `<h2 style="margin:0 0 10px;font-size:18px">${esc(band)}${rep ? " · " + esc(rep) : ""}: ${list.length} account${list.length === 1 ? "" : "s"}, by rank</h2>
+    ${list.length ? "" : `<p class="sub">No accounts in this band${rep ? " for " + esc(rep) : ""}.</p>`}
     <table><thead><tr><th>Rank</th><th>Account</th><th>Score</th><th>Reason</th></tr></thead><tbody>
     ${list.map(r => `<tr class="click" data-id="${esc(r.account_id)}"><td>#${r.priority_rank}</td>
       <td><b>${esc(r.workspace_name)}</b><br><span class="sub">${esc(r.account_id)} · ${esc(r.rep_owner)}</span></td>
@@ -184,6 +203,10 @@ async function load(){
     document.getElementById("accounts").innerHTML = rows
       .slice().sort((a,b) => a.workspace_name.localeCompare(b.workspace_name) || a.account_id.localeCompare(b.account_id))
       .map(r => `<option value="${esc(r.workspace_name)} — ${esc(r.account_id)}"></option>`).join("");
+    document.getElementById("bandSel").innerHTML = Object.keys(BANDS)
+      .map(b => `<option>${b}</option>`).join("");
+    [...new Set(rows.map(r => r.rep_owner).filter(Boolean))].sort()
+      .forEach(n => document.getElementById("repSel").insertAdjacentHTML("beforeend", `<option>${esc(n)}</option>`));
     status.className = blanks ? "err" : "";
     status.textContent = `${total.toLocaleString()} accounts loaded from the call list sheet` +
       (blanks ? ` — warning: ${blanks} rows have a blank score or reason.` : ".");
@@ -203,6 +226,7 @@ document.getElementById("nameBox").addEventListener("change", e => {
 });
 document.getElementById("callNowBtn").onclick = showCallNow;
 document.getElementById("schoolBtn").onclick = showTopSchool;
+document.getElementById("queueBtn").onclick = showQueue;
 load();
 </script>
 </body>
