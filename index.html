@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Call List Dashboard – Q3 2026</title>
+<title>Call list dashboard · Q3 2026</title>
 <style>
   :root{--ink:#111827;--muted:#6b7280;--line:#e5e7eb;--bg:#f9fafb}
   *{box-sizing:border-box}
@@ -31,7 +31,10 @@
   .sub{color:var(--muted);font-size:13px}
   .stats{display:flex;gap:28px;margin:14px 0}
   .stat b{display:block;font-size:26px;line-height:1.1}
-  .stat span{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+  .stat > span{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+  .cardtools{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+  .cardtools label{margin:0;display:flex;gap:8px;align-items:center;text-transform:none;letter-spacing:0;font-size:14px;color:var(--ink);font-weight:600}
+  #list{overflow-x:auto}
   .band{display:inline-block;padding:3px 10px;border-radius:999px;font-size:13px;font-weight:600}
   .reason{background:var(--bg);border-left:4px solid #9ca3af;padding:10px 14px;border-radius:6px;margin-top:6px}
   .banner{padding:10px 14px;border-radius:8px;font-weight:600;margin-bottom:12px}
@@ -41,11 +44,18 @@
   th{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
   tr.click{cursor:pointer} tr.click:hover{background:var(--bg)}
   .hidden{display:none}
+  tr.called td{color:#9ca3af} tr.called td b{color:#9ca3af;text-decoration:line-through}
+  tr.next td{background:#ecfdf5}
+  .nextbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:10px 14px;margin-bottom:12px}
+  .nextbar.done{background:#f3f4f6;border-color:var(--line)}
+  .tools{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+  .tools button{padding:6px 10px;font-size:13px}
+  input[type=checkbox]{width:18px;height:18px;cursor:pointer}
 </style>
 </head>
 <body>
 <header>
-  <h1>Call List Dashboard – Q3 2026 flagged workspaces</h1>
+  <h1>Call list dashboard · Q3 2026</h1>
   <p>Every value below is read live from the ranked call list Google Sheet. Nothing is typed in by hand.</p>
 </header>
 <main>
@@ -118,6 +128,14 @@ function normId(s){
   return m ? "ACC-" + m[1] : t;
 }
 
+// "Called" marks live in this browser only (each rep works from their own laptop).
+const CALLED_KEY = "callList.called.v1";
+let called = {};
+try { called = JSON.parse(localStorage.getItem(CALLED_KEY) || "{}"); } catch(e) { called = {}; }
+function saveCalled(){ try { localStorage.setItem(CALLED_KEY, JSON.stringify(called)); } catch(e) {} }
+function todayStr(){ return new Date().toLocaleDateString("en-CA"); } // local date, YYYY-MM-DD
+const CALLABLE = ["Call now", "Call this week", "Nurture"];
+
 function bandPill(b){
   const c = BANDS[b] || {bg:"#eee", fg:"#111"};
   return `<span class="band" style="background:${c.bg};color:${c.fg}">${esc(b)}</span>`;
@@ -135,21 +153,46 @@ function card(r){
     <h2>${esc(r.workspace_name)} <span class="sub">· ${esc(r.account_id)} · ${esc(r.company_domain)}</span></h2>
     <div class="sub">Rep owner: ${esc(r.rep_owner)} · Domain type: ${esc(r.domain_type)}</div>
     <div class="stats">
-      <div class="stat"><b>#${esc(r.priority_rank)}</b><span>Rank of ${total.toLocaleString()}</span></div>
-      <div class="stat"><b>${esc(r.score)}</b><span>Score of 100</span></div>
+      <div class="stat"><b>#${esc(r.priority_rank)}</b><span>Rank out of ${total.toLocaleString()}</span></div>
+      <div class="stat"><b>${esc(r.score)}</b><span>Score out of 100</span></div>
       <div class="stat"><b style="font-size:16px;margin-top:6px">${bandPill(r.call_band)}</b><span>Call band</span></div>
     </div>
     <label>${r.call_band === "Already paying" || r.call_band === "Do not contact" ? "Note for the rep (not a call script)" : "Reason to say on the call"}</label>
     <div class="reason" style="border-left-color:${border}">${esc(r.reason)}</div>
+    ${fromQueue ? `<div class="cardtools">
+      ${CALLABLE.includes(r.call_band) ? `<label><input type="checkbox" id="cardCalled" ${called[r.account_id] ? "checked" : ""}> Called${called[r.account_id] ? ` <span class="sub">(${esc(called[r.account_id])})</span>` : ""}</label>` : ""}
+      <button id="backToQueue">Back to queue</button>
+    </div>` : ""}
   </div>`;
+}
+
+let fromQueue = false;
+
+function notReady(){
+  if(total) return false;
+  document.getElementById("list").classList.add("hidden");
+  document.getElementById("result").innerHTML =
+    `<div class="notfound">The call list hasn't loaded yet, so nothing can be looked up. Wait a moment, or reload the page if the message under the buttons shows an error.</div>`;
+  return true;
 }
 
 function show(r){
   document.getElementById("list").classList.add("hidden");
-  document.getElementById("result").innerHTML = card(r);
+  const res = document.getElementById("result");
+  res.innerHTML = card(r);
+  const cb = document.getElementById("cardCalled");
+  if(cb) cb.onchange = () => {
+    if(cb.checked) called[r.account_id] = "Called " + todayStr(); else delete called[r.account_id];
+    saveCalled(); show(r);
+  };
+  const back = document.getElementById("backToQueue");
+  if(back) back.onclick = () => { fromQueue = false; showQueue(); };
+  if(res.getBoundingClientRect().top > window.innerHeight * 0.6) res.scrollIntoView({behavior:"smooth", block:"start"});
 }
 
-function lookup(raw){
+function lookup(raw, viaQueue = false){
+  fromQueue = viaQueue;
+  if(notReady()) return;
   const id = normId(raw);
   if(!id) return;
   const r = byId.get(id);
@@ -165,20 +208,65 @@ function showCallNow(){
   showQueue();
 }
 
+function queueUrl(band, rep){
+  const u = new URL(location.href.split("?")[0]);
+  if(band) u.searchParams.set("band", band);
+  if(rep) u.searchParams.set("rep", rep);
+  return u.toString();
+}
+
 function showQueue(){
+  if(notReady()) return;
+  fromQueue = false;
   const band = document.getElementById("bandSel").value, rep = document.getElementById("repSel").value;
+  history.replaceState(null, "", queueUrl(band, rep));
   const list = rows.filter(r => r.call_band === band && (!rep || r.rep_owner === rep)).sort((a,b) => a.priority_rank - b.priority_rank);
+  const canCall = band === "Call now" || band === "Call this week" || band === "Nurture";
+  const next = canCall ? list.find(r => !called[r.account_id]) : null;
+  const done = list.filter(r => called[r.account_id]).length;
   const el = document.getElementById("list");
+  let nextBar = "";
+  if(canCall && list.length){
+    nextBar = next
+      ? `<div class="nextbar"><b>Next call:</b> #${next.priority_rank} ${esc(next.workspace_name)} (${esc(next.account_id)}) · ${done} of ${list.length} called
+           <button data-open="${esc(next.account_id)}">Open card</button></div>`
+      : `<div class="nextbar done"><b>All ${list.length} accounts in this queue are marked as called.</b></div>`;
+  }
   el.innerHTML = `<h2 style="margin:0 0 10px;font-size:18px">${esc(band)}${rep ? " · " + esc(rep) : ""}: ${list.length} account${list.length === 1 ? "" : "s"}, by rank</h2>
+    <div class="tools">
+      <button id="copyLink">Copy link to this queue</button>
+      ${canCall && done ? `<button id="clearCalled">Clear called marks in this queue</button>` : ""}
+    </div>
+    ${nextBar}
     ${list.length ? "" : `<p class="sub">No accounts in this band${rep ? " for " + esc(rep) : ""}.</p>`}
-    <table><thead><tr><th>Rank</th><th>Account</th><th>Score</th><th>Reason</th></tr></thead><tbody>
-    ${list.map(r => `<tr class="click" data-id="${esc(r.account_id)}"><td>#${r.priority_rank}</td>
+    <table><thead><tr>${canCall ? "<th>Called</th>" : ""}<th>Rank</th><th>Account</th><th>Score</th><th>Reason</th></tr></thead><tbody>
+    ${list.map(r => {
+      const c = called[r.account_id];
+      const cls = ["click", c ? "called" : "", next && next.account_id === r.account_id ? "next" : ""].join(" ");
+      return `<tr class="${cls}" data-id="${esc(r.account_id)}">
+      ${canCall ? `<td><input type="checkbox" data-call="${esc(r.account_id)}" ${c ? "checked" : ""} aria-label="Mark ${esc(r.account_id)} as called">${c ? `<div class="sub">${esc(c)}</div>` : ""}</td>` : ""}
+      <td>#${r.priority_rank}</td>
       <td><b>${esc(r.workspace_name)}</b><br><span class="sub">${esc(r.account_id)} · ${esc(r.rep_owner)}</span></td>
-      <td>${esc(r.score)}</td><td>${esc(r.reason)}</td></tr>`).join("")}
+      <td>${esc(r.score)}</td><td>${esc(r.reason)}</td></tr>`; }).join("")}
     </tbody></table>`;
   el.classList.remove("hidden");
   document.getElementById("result").innerHTML = "";
-  el.querySelectorAll("tr.click").forEach(tr => tr.onclick = () => { lookup(tr.dataset.id); window.scrollTo(0,0); });
+  el.querySelectorAll("tr.click").forEach(tr => tr.onclick = e => {
+    if(e.target.matches("input[type=checkbox]")) return;
+    lookup(tr.dataset.id, true); window.scrollTo(0,0);
+  });
+  el.querySelectorAll("input[data-call]").forEach(cb => cb.onchange = () => {
+    if(cb.checked) called[cb.dataset.call] = "Called " + todayStr(); else delete called[cb.dataset.call];
+    saveCalled(); showQueue();
+  });
+  const ob = el.querySelector("[data-open]"); if(ob) ob.onclick = () => { lookup(ob.dataset.open, true); window.scrollTo(0,0); };
+  const cl = document.getElementById("clearCalled");
+  if(cl) cl.onclick = () => { if(confirm("Clear the called marks for this queue?")){ list.forEach(r => delete called[r.account_id]); saveCalled(); showQueue(); } };
+  document.getElementById("copyLink").onclick = async e => {
+    const url = queueUrl(band, rep);
+    try { await navigator.clipboard.writeText(url); e.target.textContent = "Link copied"; }
+    catch(err) { prompt("Copy this link:", url); }
+  };
 }
 
 function showTopSchool(){
@@ -193,6 +281,7 @@ async function load(){
     const res = await fetch(CSV_URL, {cache:"no-store"});
     if(!res.ok) throw new Error("HTTP " + res.status);
     const data = parseCSV(await res.text()).filter(r => r.some(v => v !== ""));
+    if(data.length < 2) throw new Error("the sheet came back empty");
     const head = data.shift().map(h => h.trim());
     for(const req of ["priority_rank","account_id","workspace_name","call_band","score","reason"])
       if(!head.includes(req)) throw new Error(`column "${req}" missing from the sheet`);
@@ -202,16 +291,35 @@ async function load(){
     const blanks = rows.filter(r => r.score === "" || r.reason === "").length;
     document.getElementById("accounts").innerHTML = rows
       .slice().sort((a,b) => a.workspace_name.localeCompare(b.workspace_name) || a.account_id.localeCompare(b.account_id))
-      .map(r => `<option value="${esc(r.workspace_name)} — ${esc(r.account_id)}"></option>`).join("");
+      .map(r => `<option value="${esc(r.workspace_name)} · ${esc(r.account_id)} · ${esc(r.rep_owner)}"></option>`).join("");
     document.getElementById("bandSel").innerHTML = Object.keys(BANDS)
       .map(b => `<option>${b}</option>`).join("");
     [...new Set(rows.map(r => r.rep_owner).filter(Boolean))].sort()
       .forEach(n => document.getElementById("repSel").insertAdjacentHTML("beforeend", `<option>${esc(n)}</option>`));
     status.className = blanks ? "err" : "";
     status.textContent = `${total.toLocaleString()} accounts loaded from the call list sheet` +
-      (blanks ? ` — warning: ${blanks} rows have a blank score or reason.` : ".");
-    const q = new URLSearchParams(location.search).get("id");
+      (blanks ? `. Warning: ${blanks} rows have a blank score or reason.` : ".");
+    const params = new URLSearchParams(location.search);
+    const q = params.get("id");
+    const pb = params.get("band"), pr = params.get("rep");
     if(q){ document.getElementById("idBox").value = q; lookup(q); }
+    else if(pb || pr){
+      const bs = document.getElementById("bandSel"), rs = document.getElementById("repSel");
+      const norm = x => String(x).trim().toLowerCase().replace(/\s+/g, " ");
+      const band = pb ? Object.keys(BANDS).find(b => norm(b) === norm(pb)) : "Call now";
+      const repOpt = pr ? [...rs.options].find(o => o.value && norm(o.value) === norm(pr)) : null;
+      const problems = [];
+      if(pb && !band) problems.push(`no band called "${pb}"`);
+      if(pr && !repOpt) problems.push(`no rep called "${pr}" owns accounts in this list`);
+      if(problems.length){
+        status.className = "err";
+        status.textContent = `This link doesn't match the call list: ${problems.join(" and ")}. Pick your queue below.`;
+      } else {
+        bs.value = band;
+        if(repOpt) rs.value = repOpt.value;
+        showQueue();
+      }
+    }
   }catch(e){
     status.className = "err";
     status.textContent = "Couldn't load the call list sheet (" + e.message + "). Check the sheet is shared as 'Anyone with the link can view', then reload.";
@@ -220,10 +328,33 @@ async function load(){
 
 document.getElementById("goBtn").onclick = () => lookup(document.getElementById("idBox").value);
 document.getElementById("idBox").addEventListener("keydown", e => { if(e.key === "Enter") lookup(e.target.value); });
-document.getElementById("nameBox").addEventListener("change", e => {
-  const m = e.target.value.match(/ACC-\d{5}/i);
-  if(m) lookup(m[0]);
-});
+function pickByName(raw){
+  fromQueue = false;
+  if(notReady()) return;
+  const text = String(raw || "").trim();
+  if(!text) return;
+  const m = text.match(/ACC-?\s*\d{5}/i) || text.match(/^\d{5}$/);
+  if(m) return lookup(m[0]);
+  const q = text.toLowerCase();
+  const hits = rows.filter(r => r.workspace_name.toLowerCase().includes(q)).sort((a,b) => a.priority_rank - b.priority_rank);
+  if(hits.length === 1) return show(hits[0]);
+  const el = document.getElementById("list");
+  document.getElementById("result").innerHTML = "";
+  if(!hits.length){
+    el.classList.add("hidden");
+    document.getElementById("result").innerHTML = `<div class="notfound">No workspace name contains "${esc(text)}". Try the account ID instead.</div>`;
+    return;
+  }
+  el.innerHTML = `<h2 style="margin:0 0 10px;font-size:18px">${hits.length} workspaces match "${esc(text)}". Pick the right one:</h2>
+    <table><thead><tr><th>Rank</th><th>Account</th><th>Band</th><th>Rep</th></tr></thead><tbody>
+    ${hits.map(r => `<tr class="click" data-id="${esc(r.account_id)}"><td>#${r.priority_rank}</td><td><b>${esc(r.workspace_name)}</b><br><span class="sub">${esc(r.account_id)} · ${esc(r.company_domain)}</span></td><td>${bandPill(r.call_band)}</td><td>${esc(r.rep_owner)}</td></tr>`).join("")}
+    </tbody></table>`;
+  el.classList.remove("hidden");
+  el.querySelectorAll("tr.click").forEach(tr => tr.onclick = () => { lookup(tr.dataset.id); window.scrollTo(0,0); });
+}
+const nameBox = document.getElementById("nameBox");
+nameBox.addEventListener("change", e => pickByName(e.target.value));
+nameBox.addEventListener("keydown", e => { if(e.key === "Enter") pickByName(e.target.value); });
 document.getElementById("callNowBtn").onclick = showCallNow;
 document.getElementById("schoolBtn").onclick = showTopSchool;
 document.getElementById("queueBtn").onclick = showQueue;

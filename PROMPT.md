@@ -1,6 +1,6 @@
 # Prompt used to build the dashboard
 
-This is the prompt I gave Claude Code, word for word. After the first version, I asked for three changes (listed at the bottom).
+The first prompt below is word for word. The follow-up changes at the bottom are summarised.
 
 ---
 
@@ -37,3 +37,16 @@ After trying the first version the way a rep would, I asked for:
 1. A "My queue" filter by band and rep owner, so each rep can work their own accounts in rank order from the Monday queue.
 2. Lookup that also accepts the number on its own (`10722`) and IDs without the hyphen (`ACC10722`).
 3. For Already paying and Do not contact accounts, label the reason "Note for the rep (not a call script)", so nobody reads it out to a customer.
+
+After Lauren's review, two more:
+
+4. In My queue, let a rep tick an account as called (saved in their browser, with the date). Show a "Next call" bar that always points at the highest-ranked account they haven't ticked. Don't write anything back to the sheet. Only Call now, Call this week and Nurture get ticks, never Do not contact or Already paying.
+5. Make each queue bookmarkable: `?band=Call+now&rep=Sofia+Marquez` opens straight to that rep's queue, and a "Copy link to this queue" button gives the rep their link.
+
+After testing that tried to break it:
+
+6. Never say an account "isn't in the list" before the sheet has loaded. Show a loading message instead.
+7. If a queue link names a rep or band that isn't in the list, say so. Don't fall back to everyone's queue.
+8. Date the called ticks by the rep's local clock, not UTC.
+9. When a typed name matches several workspaces, list them all with rank, band and rep.
+10. Add `check_lookups.py`, which reruns the 10 lookups, all 1,200 cards and the queue against the sheet.
